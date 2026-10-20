@@ -1,14 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useInView } from "../hooks";
-
-function useLockBody() {
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = prev; };
-  }, []);
-}
 
 // ─── Badge ────────────────────────────────────────────────────────────────────
 export const Badge = ({ status }: { status: string }) => {
@@ -28,7 +21,7 @@ export const Badge = ({ status }: { status: string }) => {
     draft:      { dot: "bg-gray-400",    bg: "bg-gray-100",    text: "text-gray-600",    border: "border-gray-200"    },
     cancelled:  { dot: "bg-red-400",     bg: "bg-red-50",      text: "text-red-600",     border: "border-red-200"     },
     inactive:   { dot: "bg-gray-300",    bg: "bg-gray-100",    text: "text-gray-500",    border: "border-gray-200"    },
-    admin:      { dot: "bg-violet-400",  bg: "bg-violet-50",   text: "text-violet-700",  border: "border-violet-200"  },
+    admin:      { dot: "bg-gray-600",   bg: "bg-gray-100",    text: "text-gray-700",    border: "border-gray-300"    },
     manager:    { dot: "bg-blue-400",    bg: "bg-blue-50",     text: "text-blue-700",    border: "border-blue-200"    },
     operator:   { dot: "bg-gray-400",    bg: "bg-gray-100",    text: "text-gray-600",    border: "border-gray-200"    },
   };
@@ -38,96 +31,6 @@ export const Badge = ({ status }: { status: string }) => {
       <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${s.dot}`}/>
       {labels[status] ?? status}
     </span>
-  );
-};
-
-export function formatWhen(iso: string) {
-  if (!iso) return "—";
-  const hasTime = iso.includes("T");
-  const d = new Date(hasTime ? iso : `${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("ru-RU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    ...(hasTime ? { hour: "2-digit" as const, minute: "2-digit" as const } : {}),
-  });
-}
-
-export function formatWhenShort(iso: string) {
-  if (!iso) return "—";
-  const d = new Date(iso.includes("T") ? iso : `${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
-}
-
-export const StatusTimeline = ({ events, labels }: {
-  events: { status: string; at: string }[];
-  labels: Record<string, string>;
-}) => (
-  <div>
-    <p className="text-xs text-gray-500 font-medium mb-3">История статусов</p>
-    {events.length === 0 ? (
-      <p className="text-sm text-gray-400">Пока нет событий</p>
-    ) : (
-      <div className="flex flex-col">
-        {events.map((ev, i) => {
-          const last = i === events.length - 1;
-          return (
-            <div key={`${ev.status}-${ev.at}-${i}`} className="flex gap-3">
-              <div className="flex flex-col items-center pt-1">
-                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${last ? "bg-blue-600" : "bg-gray-400"}`} />
-                {i < events.length - 1 && <span className="w-px flex-1 bg-gray-200 min-h-[18px] my-1" />}
-              </div>
-              <div className={i < events.length - 1 ? "pb-3" : ""}>
-                <p className="text-sm font-medium text-gray-900 leading-tight">{labels[ev.status] ?? ev.status}</p>
-                <p className="text-xs text-gray-400 mt-0.5">{formatWhen(ev.at)}</p>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    )}
-  </div>
-);
-
-export const StatusActions = ({ actions }: {
-  actions: { label: string; onClick: () => void; variant?: "primary" | "danger" | "outline" }[];
-}) => {
-  if (!actions.length) return null;
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {actions.map(a => {
-        const cls = a.variant === "danger"
-          ? "text-rose-600 border-rose-200 hover:bg-rose-50"
-          : a.variant === "outline"
-            ? "text-gray-700 border-gray-200 hover:bg-gray-50"
-            : "text-white bg-gray-900 border-gray-900 hover:bg-gray-800";
-        return (
-          <button key={a.label} type="button" onClick={a.onClick}
-            className={`text-xs font-medium rounded-md border px-2.5 py-1 whitespace-nowrap transition-colors ${cls}`}>
-            {a.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-};
-
-export const StatusHistoryLine = ({ events, labels }: {
-  events: { status: string; at: string }[];
-  labels: Record<string, string>;
-}) => {
-  if (!events.length) return null;
-  return (
-    <p className="text-[10px] text-gray-400 mt-1 leading-snug max-w-[260px]">
-      {events.map((ev, i) => (
-        <span key={`${ev.status}-${i}`}>
-          {i > 0 && <span className="text-gray-300"> → </span>}
-          {labels[ev.status] ?? ev.status} {formatWhenShort(ev.at)}
-        </span>
-      ))}
-    </p>
   );
 };
 
@@ -158,263 +61,171 @@ export const Stat = ({
 };
 
 // ─── Modal ────────────────────────────────────────────────────────────────────
-export const Modal = ({ title, onClose, children, footer }: {
-  title: string; onClose: () => void; children: ReactNode; footer?: ReactNode;
-}) => {
-  useLockBody();
-  return createPortal(
+export const Modal = ({ title, onClose, children, footer, wide }: {
+  title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
+}) => createPortal(
+  <div
+    className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] animate-fade-in p-3 sm:p-5"
+    onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+  >
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-[2px] animate-fade-in"
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
       role="dialog"
       aria-modal="true"
+      className={`bg-white rounded-xl w-full flex flex-col overflow-hidden shadow-xl shadow-black/10 animate-scale-in border border-gray-200 max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] ${wide ? "max-w-3xl" : "max-w-lg"}`}
+      onClick={e => e.stopPropagation()}
     >
-      <div
-        className="bg-white rounded-xl w-full max-w-lg max-h-[90vh] flex flex-col shadow-xl shadow-black/10 animate-scale-in border border-gray-200"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between shrink-0">
-          <h2 className="font-semibold text-base text-gray-900 truncate pr-4">{title}</h2>
-          <button onClick={onClose}
-            className="w-7 h-7 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-500 hover:text-gray-900 transition-all text-lg leading-none font-light shrink-0">×</button>
-        </div>
-        <div className="overflow-y-auto px-6 py-5 min-h-0">{children}</div>
-        {footer && <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-2 shrink-0">{footer}</div>}
+      <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-gray-100 flex items-center justify-between shrink-0">
+        <h2 className="font-semibold text-base text-gray-900 truncate pr-4">{title}</h2>
+        <button onClick={onClose}
+          className="w-7 h-7 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-500 hover:text-gray-900 transition-all text-lg leading-none font-light shrink-0">×</button>
       </div>
-    </div>,
-    document.body
-  );
-};
+      <div className="overflow-y-auto min-h-0 flex-1 px-4 sm:px-6 py-4 sm:py-5">{children}</div>
+      {footer && (
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-gray-100 flex justify-end gap-2 shrink-0 flex-wrap">
+          {footer}
+        </div>
+      )}
+    </div>
+  </div>,
+  document.body
+);
 
 // ─── Confirm dialog ───────────────────────────────────────────────────────────
 export const ConfirmDialog = ({ title, message, confirmLabel = "Удалить", onConfirm, onCancel }: {
   title: string; message?: string; confirmLabel?: string; onConfirm: () => void; onCancel: () => void;
-}) => {
-  useLockBody();
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/40 backdrop-blur-[2px] animate-fade-in"
-      onClick={e => { if (e.target === e.currentTarget) onCancel(); }}
-      role="alertdialog"
-      aria-modal="true"
-    >
-      <div
-        className="bg-white rounded-xl w-full max-w-sm shadow-xl shadow-black/10 animate-scale-in border border-gray-200"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="px-6 pt-6 pb-5">
-          <div className="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center mb-4">
-            <svg viewBox="0 0 20 20" fill="none" stroke="#EF4444" strokeWidth={1.5} className="w-5 h-5">
-              <path strokeLinecap="round" d="M10 10V6m0 5.5v.5"/>
-              <path d="M8.485 3.515a2 2 0 0 1 3.03 0L17.5 10.5A2 2 0 0 1 16 13.5H4a2 2 0 0 1-1.5-3z"/>
-            </svg>
-          </div>
-          <h2 className="font-semibold text-base text-gray-900 mb-1">{title}</h2>
-          {message && <p className="text-sm text-gray-500 leading-relaxed">{message}</p>}
+}) => createPortal(
+  <div className="fixed inset-0 bg-black/40 backdrop-blur-[2px] z-[60] animate-fade-in flex items-center justify-center p-3 sm:p-4"
+    onClick={e => e.target === e.currentTarget && onCancel()}>
+    <div className="bg-white rounded-xl w-full max-w-sm max-h-[calc(100dvh-1.5rem)] overflow-y-auto shadow-xl shadow-black/10 animate-scale-in border border-gray-200"
+      onClick={e => e.stopPropagation()}>
+      <div className="px-6 pt-6 pb-5">
+        <div className="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center mb-4">
+          <svg viewBox="0 0 20 20" fill="none" stroke="#EF4444" strokeWidth={1.5} className="w-5 h-5">
+            <path strokeLinecap="round" d="M10 10V6m0 5.5v.5"/>
+            <path d="M8.485 3.515a2 2 0 0 1 3.03 0L17.5 10.5A2 2 0 0 1 16 13.5H4a2 2 0 0 1-1.5-3z"/>
+          </svg>
         </div>
-        <div className="px-6 pb-5 flex justify-end gap-2">
-          <button onClick={onCancel}
-            className="px-4 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-md hover:bg-gray-50 transition-colors">
-            Отмена
-          </button>
-          <button onClick={onConfirm}
-            className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors">
-            {confirmLabel}
-          </button>
-        </div>
+        <h2 className="font-semibold text-base text-gray-900 mb-1">{title}</h2>
+        {message && <p className="text-sm text-gray-500 leading-relaxed">{message}</p>}
       </div>
-    </div>,
-    document.body
-  );
-};
+      <div className="px-6 pb-5 flex justify-end gap-2">
+        <button onClick={onCancel}
+          className="px-4 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-md hover:bg-gray-50 transition-colors">
+          Отмена
+        </button>
+        <button onClick={onConfirm}
+          className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors">
+          {confirmLabel}
+        </button>
+      </div>
+    </div>
+  </div>,
+  document.body
+);
 
 // ─── Field ────────────────────────────────────────────────────────────────────
 export const Field = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex flex-col gap-1.5 min-w-0">
+  <label className="flex flex-col gap-1.5">
     <span className="text-xs font-medium text-gray-500">{label}</span>
     {children}
-  </div>
+  </label>
 );
 
 export const inputCls = "bg-white border border-gray-200 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-gray-400 focus:border-gray-400 transition-colors w-full placeholder:text-gray-300";
+export const selectCls = `${inputCls} cursor-pointer`;
 
+// ─── Custom Select ────────────────────────────────────────────────────────────
 export type SelectOption = { value: string; label: string };
 
 export const Select = ({
-  value, onChange, options, placeholder, className = "",
-  onCreate, createLabel = "Новая категория",
+  value, onChange, options, placeholder = "Выбрать…", className = "", disabled,
 }: {
-  value: string;
-  onChange: (value: string) => void;
-  options: SelectOption[];
-  placeholder?: string;
-  className?: string;
-  onCreate?: (value: string) => void;
-  createLabel?: string;
+  value: string; onChange: (v: string) => void; options: SelectOption[];
+  placeholder?: string; className?: string; disabled?: boolean;
 }) => {
   const [open, setOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [createValue, setCreateValue] = useState("");
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const createInputRef = useRef<HTMLInputElement>(null);
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0, openUp: false });
+  const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number; width: number } | null>(null);
 
-  const items = placeholder
-    ? [{ value: "", label: placeholder }, ...options]
-    : options;
   const selected = options.find(o => o.value === value);
-  const display = selected?.label ?? placeholder ?? "Выбрать…";
-  const isPlaceholder = !selected;
 
-  const updatePos = () => {
-    const el = btnRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - r.bottom;
-    const openUp = spaceBelow < 240 && r.top > spaceBelow;
-    setPos({
-      top: openUp ? r.top : r.bottom + 4,
-      left: r.left,
-      width: r.width,
-      openUp,
-    });
+  const place = () => {
+    if (!ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - r.bottom - 8;
+    const maxH = Math.min(280, Math.max(120, spaceBelow));
+    setCoords({ top: r.bottom + 4, left: r.left, width: Math.max(r.width, 180) });
+    return maxH;
   };
 
-  useLayoutEffect(() => {
-    if (open) updatePos();
-  }, [open]);
-
-  useLayoutEffect(() => {
-    if (creating) createInputRef.current?.focus();
-  }, [creating]);
-
-  useEffect(() => {
-    if (!open) {
-      setCreating(false);
-      setCreateValue("");
-    }
-  }, [open]);
+  const toggle = () => {
+    if (disabled) return;
+    if (!open) place();
+    setOpen(o => !o);
+  };
 
   useEffect(() => {
     if (!open) return;
-    const onDoc = (e: MouseEvent) => {
+    const close = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (btnRef.current?.contains(t) || listRef.current?.contains(t)) return;
+      if (ref.current?.contains(t) || menuRef.current?.contains(t)) return;
       setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (creating) { setCreating(false); setCreateValue(""); return; }
-      setOpen(false);
-    };
-    const onReposition = () => updatePos();
-    document.addEventListener("mousedown", onDoc);
-    document.addEventListener("keydown", onKey);
+    const onReposition = () => place();
+    document.addEventListener("mousedown", close);
     window.addEventListener("resize", onReposition);
-    document.addEventListener("scroll", onReposition, true);
+    window.addEventListener("scroll", onReposition, true);
     return () => {
-      document.removeEventListener("mousedown", onDoc);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", close);
       window.removeEventListener("resize", onReposition);
-      document.removeEventListener("scroll", onReposition, true);
+      window.removeEventListener("scroll", onReposition, true);
     };
-  }, [open, creating]);
+  }, [open]);
 
-  const commitCreate = () => {
-    const name = createValue.trim();
-    if (!name || !onCreate) return;
-    const existing = options.find(o =>
-      o.label.toLowerCase() === name.toLowerCase() || o.value.toLowerCase() === name.toLowerCase()
-    );
-    if (existing) onChange(existing.value);
-    else { onCreate(name); onChange(name); }
-    setOpen(false);
-  };
+  const menuH = coords
+    ? Math.min(280, Math.max(120, window.innerHeight - coords.top - 8))
+    : 240;
 
   return (
-    <div className={`relative min-w-0 ${className}`}>
+    <div ref={ref} className={`relative ${className}`}>
       <button
-        ref={btnRef}
         type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen(v => !v)}
-        className={`${inputCls} flex items-center justify-between gap-2 text-left cursor-pointer ${isPlaceholder ? "text-gray-400" : "text-gray-900"} ${open ? "ring-1 ring-gray-400 border-gray-400" : ""}`}
+        onClick={toggle}
+        disabled={disabled}
+        className={`w-full flex items-center justify-between gap-2 bg-white border rounded-md px-3 py-2 text-sm transition-colors text-left
+          ${open ? "border-gray-400 ring-1 ring-gray-400" : "border-gray-200 hover:border-gray-300"}
+          ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}
+          ${selected ? "text-gray-900" : "text-gray-400"}`}
       >
-        <span className="truncate">{display}</span>
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round"
-          className={`w-3.5 h-3.5 text-gray-400 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}>
+        <span className="truncate">{selected ? selected.label : placeholder}</span>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round"
+          className={`w-3.5 h-3.5 shrink-0 text-gray-400 transition-transform ${open ? "rotate-180" : ""}`}>
           <path d="M4 6l4 4 4-4"/>
         </svg>
       </button>
-      {open && createPortal(
+      {open && coords && createPortal(
         <div
-          ref={listRef}
-          role="listbox"
-          className="fixed z-[200] bg-white border border-gray-200 rounded-lg shadow-lg shadow-black/10 overflow-hidden flex flex-col"
-          style={pos.openUp
-            ? { left: pos.left, width: pos.width, bottom: window.innerHeight - pos.top + 4 }
-            : { left: pos.left, width: pos.width, top: pos.top }}
+          ref={menuRef}
+          className="fixed z-[200] bg-white border border-gray-200 rounded-lg shadow-lg shadow-black/10 py-1 overflow-y-auto"
+          style={{ top: coords.top, left: coords.left, width: coords.width, maxHeight: menuH }}
         >
-          <div className="py-1 max-h-52 overflow-y-auto">
-            {items.map(o => {
-              const active = o.value === value;
-              const muted = o.value === "" && !!placeholder;
-              return (
-                <button
-                  key={o.value || "__placeholder"}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  onClick={() => { onChange(o.value); setOpen(false); }}
-                  className={`w-full flex items-center justify-between gap-3 px-3 py-2 text-sm text-left transition-colors
-                    ${active && !muted ? "bg-gray-100 text-gray-900 font-medium" : muted ? "text-gray-400" : "text-gray-700"}
-                    hover:bg-gray-50`}
-                >
-                  <span className="truncate">{o.label}</span>
-                  {active && !muted && (
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-3.5 h-3.5 text-gray-500 shrink-0">
-                      <path d="M3.5 8.5l3 3 6-6" strokeLinecap="round" strokeLinejoin="round"/>
-                    </svg>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-          {onCreate && (
-            <div className="border-t border-gray-100 p-1.5 bg-white">
-              {creating ? (
-                <div className="flex gap-1">
-                  <input
-                    ref={createInputRef}
-                    className="flex-1 min-w-0 bg-gray-50 border border-gray-200 rounded-md px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-gray-400"
-                    placeholder="Название"
-                    value={createValue}
-                    onChange={e => setCreateValue(e.target.value)}
-                    onKeyDown={e => {
-                      e.stopPropagation();
-                      if (e.key === "Enter") { e.preventDefault(); commitCreate(); }
-                      if (e.key === "Escape") { e.preventDefault(); setCreating(false); setCreateValue(""); }
-                    }}
-                  />
-                  <button type="button" onClick={commitCreate}
-                    className="px-2.5 py-1.5 text-xs font-medium bg-gray-900 text-white rounded-md hover:bg-gray-800 shrink-0">
-                    OK
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setCreating(true)}
-                  className="w-full flex items-center gap-2 px-2 py-1.5 text-sm text-gray-600 hover:bg-gray-50 rounded-md transition-colors"
-                >
-                  <span className="text-base leading-none font-light">+</span>
-                  {createLabel}
-                </button>
-              )}
-            </div>
-          )}
+          {options.length === 0 ? (
+            <p className="px-3 py-2.5 text-sm text-gray-400">Нет вариантов</p>
+          ) : options.map(opt => (
+            <button
+              key={opt.value}
+              type="button"
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => { onChange(opt.value); setOpen(false); }}
+              className={`w-full text-left px-3 py-2 text-sm transition-colors
+                ${opt.value === value
+                  ? "bg-gray-900 text-white"
+                  : "text-gray-700 hover:bg-gray-50"}`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>,
         document.body
       )}
@@ -427,23 +238,25 @@ export const Btn = ({ children, onClick, variant = "primary", size = "md", type 
   children: ReactNode; onClick?: () => void; variant?: "primary" | "ghost" | "danger" | "outline";
   size?: "sm" | "md"; type?: "button" | "submit"; disabled?: boolean;
 }) => {
-  const v = {
-    primary: "bg-gray-900 text-white hover:bg-gray-800",
+  const vmap: Record<string, string> = {
     ghost:   "text-gray-500 hover:text-gray-900 hover:bg-gray-100",
     danger:  "text-red-600 border border-gray-200 hover:bg-red-50",
     outline: "border border-gray-200 text-gray-700 hover:bg-gray-50",
-  }[variant];
-  const s = size === "sm" ? "px-3 py-1.5 text-xs rounded-md" : "px-3.5 py-2 text-sm rounded-md";
+    primary: "",
+  };
+  const v = vmap[variant] ?? "";
+  const s = size === "sm" ? "px-3 py-1.5 text-xs rounded-lg" : "px-4 py-2 text-sm rounded-xl";
+  const isPrimary = variant === "primary";
   return (
     <button type={type} onClick={onClick} disabled={disabled}
-      className={`${v} ${s} font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2`}>
+      className={`${isPrimary ? "bg-gray-900 text-white hover:bg-gray-800" : v} ${s} font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2 active:scale-[0.98]`}>
       {children}
     </button>
   );
 };
 
 // ─── Bar chart ────────────────────────────────────────────────────────────────
-export const BarChart = ({ data }: { data: { label: string; value: number; color?: string }[] }) => {
+export const BarChart = ({ data, suffix }: { data: { label: string; value: number; color?: string }[]; suffix?: string }) => {
   const { ref, inView } = useInView();
   const max = Math.max(...data.map(d => d.value), 1);
   return (
@@ -452,7 +265,9 @@ export const BarChart = ({ data }: { data: { label: string; value: number; color
         <div key={label} className="flex flex-col gap-1">
           <div className="flex justify-between text-xs items-center">
             <span className="text-gray-600 font-medium truncate mr-4">{label}</span>
-            <span className="font-mono text-gray-400 shrink-0 text-[11px]">{value.toLocaleString("ru-RU")}</span>
+            <span className="font-mono text-gray-400 shrink-0 text-[11px] tabular-nums">
+              {value.toLocaleString("ru-RU")}{suffix ? ` ${suffix}` : ""}
+            </span>
           </div>
           <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
             <div className="h-full rounded-full"
@@ -491,24 +306,50 @@ export const Stars = ({ n }: { n: number }) => (
   </span>
 );
 
-export const SearchInput = ({ value, onChange, placeholder = "Поиск…" }: { value: string; onChange: (v: string) => void; placeholder?: string }) => (
-  <div className="relative">
-    <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-      <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
-    </svg>
-    <input type="text" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
-      className="bg-white border border-gray-200 rounded-lg pl-9 pr-4 py-2.5 text-sm placeholder:text-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-400 transition-all w-full max-w-xs hover:border-gray-300"/>
+export const SearchInput = ({
+  value, onChange, placeholder = "Найти…", found, total, idleHint,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  found?: number;
+  total?: number;
+  idleHint?: string;
+}) => (
+  <div className="bg-white rounded-xl border border-gray-200 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3 w-full"
+    style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}>
+    <div className="relative flex-1 min-w-0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+        className="w-5 h-5 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+      </svg>
+      <input type="text" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
+        className="w-full pl-11 pr-10 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-lg placeholder:text-gray-400 focus:outline-none focus:bg-white focus:border-gray-400 focus:ring-2 focus:ring-gray-900/10 transition-all"/>
+      {value && (
+        <button type="button" onClick={() => onChange("")} title="Очистить"
+          className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 flex items-center justify-center text-lg leading-none">×</button>
+      )}
+    </div>
+    {(found !== undefined || idleHint) && (
+      <p className="text-sm text-gray-500 shrink-0 sm:pr-1">
+        {value && found !== undefined
+          ? <>Найдено: <span className="font-semibold text-gray-900">{found}</span>{total !== undefined ? <> из {total}</> : null}</>
+          : <span className="text-gray-400">{idleHint}</span>}
+      </p>
+    )}
   </div>
 );
 
 // ─── Page header ──────────────────────────────────────────────────────────────
-export const PageHeader = ({ title, sub, action }: { title: string; sub?: string; action?: ReactNode }) => (
+export const PageHeader = ({ title, sub, action }: {
+  title: string; sub?: string; action?: ReactNode;
+}) => (
   <div className="flex items-start justify-between gap-4 flex-wrap">
-    <div>
+    <div className="min-w-0 max-w-3xl">
       <h1 className="text-2xl font-bold text-gray-900 tracking-tight leading-tight">{title}</h1>
-      {sub && <p className="text-sm text-gray-400 mt-1">{sub}</p>}
+      {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
     </div>
-    {action && <div className="flex items-center gap-2 mt-0.5">{action}</div>}
+    {action && <div className="flex items-center gap-2 mt-0.5 shrink-0">{action}</div>}
   </div>
 );
 
@@ -558,7 +399,7 @@ export const Pagination = ({ page, total, pageSize = PAGE_SIZE, onChange }: {
   const btn = "w-8 h-8 flex items-center justify-center rounded text-sm transition-colors";
 
   return (
-    <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
+    <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 gap-2 flex-wrap">
       <p className="text-xs text-gray-400">{from}–{to} из {total}</p>
       <div className="flex items-center gap-1">
         <button onClick={() => onChange(page - 1)} disabled={page === 1}

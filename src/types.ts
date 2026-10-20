@@ -48,9 +48,15 @@ export type Supplier = {
 export type ShipmentStatus = "draft" | "dispatched" | "delivered" | "cancelled";
 export type DeliveryStatus = "expected" | "received" | "partial" | "cancelled";
 
-export type StatusLog = {
-  status: string;
-  at: string;
+export type ShipmentEventType = "created" | "dispatched" | "delivered" | "cancelled" | "tracking_update" | "note";
+
+export type ShipmentEvent = {
+  id: string;
+  type: ShipmentEventType;
+  date: string;
+  actorName: string;
+  note?: string;
+  trackingNumber?: string;
 };
 
 export type Shipment = {
@@ -65,7 +71,14 @@ export type Shipment = {
   deliveredDate?: string;
   notes: string;
   managerId: string;
-  history?: StatusLog[];
+  events?: ShipmentEvent[];
+};
+
+export type WaybillFile = {
+  name: string;
+  kind: "image" | "sheet";
+  mime: string;
+  dataUrl?: string;
 };
 
 export type Delivery = {
@@ -78,8 +91,104 @@ export type Delivery = {
   receivedDate?: string;
   invoiceNumber: string;
   notes: string;
-  history?: StatusLog[];
+  waybill?: WaybillFile;
 };
+
+export type TimelineEventType =
+  | "created"
+  | "stage_changed"
+  | "sample_sent"
+  | "sample_approved"
+  | "sample_rejected"
+  | "payment_received"
+  | "cost_material"
+  | "cost_labor"
+  | "cost_overhead"
+  | "material_consumed"
+  | "note"
+  | "shipped";
+
+export type TimelineEvent = {
+  id: string;
+  type: TimelineEventType;
+  date: string;         // ISO date or datetime
+  actorName: string;
+  stageFrom?: OrderStage;
+  stageTo?: OrderStage;
+  amount?: number;      // cost or payment amount
+  qty?: number;         // for material_consumed
+  unit?: string;
+  materialName?: string;
+  note?: string;
+  sampleVersion?: number;
+  sampleFeedback?: string;
+};
+
+export type OrderStage =
+  | "request" | "approval" | "sample" | "contract"
+  | "materials" | "sewing" | "finishing" | "shipping" | "payment";
+
+export type OrderLineItem = {
+  id: string;
+  name: string;
+  article: string;
+  fabric: string;
+  color: string;
+  size?: string;
+  qty: number;
+  unit: string;
+  unitCost: number;
+  unitPrice: number;
+};
+
+/** Материал со склада, который идёт в пошив партии. */
+export type OrderMaterialUse = {
+  productId: string;
+  qty: number;
+};
+
+export type Order = {
+  id: string;
+  ref: string;
+  clientName: string;
+  clientContact: string;
+  article: string;
+  productName: string;
+  fabric: string;
+  color: string;
+  totalQty: number;
+  unitCost: number;
+  unitPrice: number;
+  stage: OrderStage;
+  priority: "low" | "medium" | "high";
+  createdAt: string;
+  dueDate: string;
+  notes: string;
+  linkedProductIds: string[];
+  materialsUsed?: OrderMaterialUse[];
+  sampleVersion: number;
+  managerId: string;
+  lineItems?: OrderLineItem[];
+  timeline?: TimelineEvent[];
+  advancePayment?: number;
+  materialCostDirect?: number;
+  laborCostTotal?: number;
+  overheadTotal?: number;
+  otherCosts?: number;
+  paidTotal?: number;
+};
+
+export type Page =
+  | "dashboard"
+  | "orders"
+  | "products"
+  | "shipments"
+  | "deliveries"
+  | "ai_orders"
+  | "analytics"
+  | "suppliers"
+  | "employees"
+  | "reports";
 
 export type AppState = {
   currentUser: User | null;
@@ -88,18 +197,8 @@ export type AppState = {
   suppliers: Supplier[];
   shipments: Shipment[];
   deliveries: Delivery[];
+  orders: Order[];
   companyName: string;
   currency: string;
-  categories: string[];
+  extraCategories: string[];
 };
-
-export type Page =
-  | "dashboard"
-  | "products"
-  | "shipments"
-  | "deliveries"
-  | "analytics"
-  | "suppliers"
-  | "employees"
-  | "reports"
-  | "settings";

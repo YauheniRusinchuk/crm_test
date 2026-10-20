@@ -1,6 +1,12 @@
 import { useCounter, useInView } from "../hooks";
-import type { AppState } from "../types";
-import { Badge, BarChart, Card, CardHeader } from "../components/ui";
+import type { AppState, Order, Page } from "../types";
+import { BarChart, Card, CardHeader, PageHeader } from "../components/ui";
+import { STAGES } from "../config/stages";
+
+function lastActivityDate(o: Order): string {
+  const dates = [o.createdAt, ...(o.timeline ?? []).map(e => e.date.slice(0, 10))];
+  return dates.sort().at(-1) ?? o.createdAt;
+}
 
 function StockRing({ label, value, total, color }: {
   label: string; value: number; total: number; color: string;
@@ -8,7 +14,7 @@ function StockRing({ label, value, total, color }: {
   const pct = total > 0 ? Math.round((value / total) * 100) : 0;
   const r = 32; const circ = 2 * Math.PI * r;
   return (
-    <div className="bg-white border border-gray-200 rounded-lg p-5 flex items-center gap-4 w-full min-w-0">
+    <div className="bg-white border border-gray-200 rounded-lg p-5 flex items-center gap-4">
       <svg viewBox="0 0 72 72" className="w-12 h-12 -rotate-90 shrink-0">
         <circle cx="36" cy="36" r={r} fill="none" stroke="#E5E7EB" strokeWidth="6"/>
         <circle cx="36" cy="36" r={r} fill="none" stroke={color} strokeWidth="6"
@@ -24,23 +30,31 @@ function StockRing({ label, value, total, color }: {
   );
 }
 
-function Metric({ label, value, suffix = "", sub, delay = 0, color= '' }: {
-  label: string; value: number; suffix?: string; sub?: string; delay?: number; color?: string;
+function Metric({ label, value, suffix = "", sub, delay = 0 }: {
+  label: string; value: number; suffix?: string; sub?: string; delay?: number;
 }) {
   const { ref, inView } = useInView();
   const count = useCounter(value, 900, inView);
   return (
-    <div ref={ref} className={`bg-white border border-gray-200 rounded-lg p-5 w-full min-w-0 ${color}`}
+    <div ref={ref} className="bg-white border border-gray-200 rounded-lg p-5"
       style={{ opacity: inView ? 1 : 0, transition: `opacity 0.3s ease ${delay}s` }}>
       <p className="text-xs text-gray-500 mb-2">{label}</p>
-      <p className="text-2xl font-bold text-gray-900 tabular-nums">{count.toLocaleString("ru-RU")}{suffix}</p>
-      {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
+      <p className="text-2xl font-bold text-gray-900 tabular-nums">{count.toLocaleString("ru-RU")}</p>
+      {(suffix || sub) && (
+        <p className="text-xs text-gray-400 mt-1">
+          {suffix.trim()}
+          {suffix && sub ? " · " : ""}
+          {sub}
+        </p>
+      )}
     </div>
   );
 }
 
-export default function Dashboard({ state }: { state: AppState }) {
-  const { products, shipments, deliveries, suppliers, currency } = state;
+export default function Dashboard({ state, setPage, onOpenDoc }: {
+  state: AppState; setPage?: (p: Page) => void; onOpenDoc?: (id: string) => void;
+}) {
+  const { products, shipments, deliveries, orders, currency } = state;
 
   const totalCost  = products.reduce((a, p) => a + p.stock * p.costPrice, 0);
   const totalSell  = products.reduce((a, p) => a + p.stock * p.sellPrice, 0);
@@ -57,31 +71,38 @@ export default function Dashboard({ state }: { state: AppState }) {
   products.forEach(p => { catMap[p.category] = (catMap[p.category] ?? 0) + p.stock * p.costPrice; });
   const catData = Object.entries(catMap).sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value: Math.round(value) }));
 
-  const recentActivity = [
-    ...shipments.map(s => ({ type: "отгрузка", ref: s.ref, info: s.destination,                                          status: s.status, date: s.date })),
-    ...deliveries.map(d => ({ type: "поставка", ref: d.ref, info: suppliers.find(s => s.id === d.supplierId)?.name ?? "—", status: d.status, date: d.expectedDate })),
-  ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
+  const recentOrders = [...orders]
+    .sort((a, b) => lastActivityDate(b).localeCompare(lastActivityDate(a)))
+    .slice(0, 8);
 
   const healthy = products.filter(p => p.stock > p.minStock).length;
   const low     = products.filter(p => p.stock > 0 && p.stock <= p.minStock).length;
   const out     = products.filter(p => p.stock === 0).length;
+  const needsReorder = products.filter(p => p.stock <= p.minStock);
 
   return (
-    <div className="flex flex-col gap-5 w-full min-w-0">
+    <div className="flex flex-col gap-5">
 
-      {/* Page heading */}
-      <div>
-        <h1 className="text-xl font-bold text-gray-900">Обзор склада</h1>
-        <p className="text-sm text-gray-400 mt-0.5">
-          {new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
-        </p>
-      </div>
+      <PageHeader
+        title="Производство и склад"
+        sub={new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+        action={needsReorder.length > 0 ? (
+          <button onClick={() => setPage?.("ai_orders")}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white transition-all hover:opacity-90 active:scale-[0.98]"
+            style={{ background: "linear-gradient(135deg, #7C3AED 0%, #EC4899 100%)" }}>
+            <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4">
+              <path d="M10 2l1.5 4.5L16 8l-4.5 1.5L10 14l-1.5-4.5L4 8l4.5-1.5L10 2z"/>
+            </svg>
+            ИИ-закупки · {needsReorder.length} позиций
+          </button>
+        ) : undefined}
+      />
 
       {/* KPI row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <Metric label="Стоимость остатков"  value={totalCost}  suffix={` ${currency}`} sub="по себестоимости"   delay={0}/>
         <Metric label="Потенц. выручка"     value={totalSell}  suffix={` ${currency}`} sub="по ценам продажи"   delay={0.05}/>
-        <Metric label="Выручка отгрузок"    value={revenue}    suffix={` ${currency}`} sub="по доставленным"    color="text-blue-700" delay={0.1}/>
+        <Metric label="Выручка отгрузок"    value={revenue}    suffix={` ${currency}`} sub="по доставленным"    delay={0.1}/>
         <Metric label="В пути / ожидается"  value={dispatched + expected}               sub={`${dispatched} отгрузок · ${expected} поставок`} delay={0.15}/>
       </div>
 
@@ -99,38 +120,59 @@ export default function Dashboard({ state }: { state: AppState }) {
       <Card>
         <CardHeader title="Запасы по категориям"/>
         <div className="p-5">
-          <BarChart data={catData}/>
+          <BarChart data={catData} suffix={currency}/>
         </div>
       </Card>
 
-      {/* Activity table */}
+      {/* Activity table — from orders */}
       <Card>
-        <CardHeader title="Последние операции"/>
+        <CardHeader
+          title="Последние операции"
+          action={
+            <button onClick={() => setPage?.("orders")}
+              className="text-xs font-semibold text-gray-500 hover:text-gray-900 transition-colors">
+              Все заказы →
+            </button>
+          }
+        />
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">
-                {["Тип", "Номер", "Направление / Поставщик", "Дата", "Статус"].map(h => (
+                {["Заказ", "Клиент", "Партия", "Срок", "Статус"].map(h => (
                   <th key={h} className="text-left px-5 py-3 text-xs text-gray-400 font-medium">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {recentActivity.length === 0
-                ? <tr><td colSpan={5} className="py-10 text-center text-sm text-gray-400">Нет операций</td></tr>
-                : recentActivity.map((a, i) => (
-                  <tr key={i} className="hover:bg-gray-50 transition-colors">
-                    <td className="px-5 py-3.5">
-                      <span className="inline-flex items-center text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded">
-                        {a.type}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3.5 font-mono text-xs text-blue-600 font-semibold">{a.ref}</td>
-                    <td className="px-5 py-3.5 text-gray-600 text-sm">{a.info}</td>
-                    <td className="px-5 py-3.5 text-gray-400 text-xs">{a.date}</td>
-                    <td className="px-5 py-3.5"><Badge status={a.status}/></td>
-                  </tr>
-                ))
+              {recentOrders.length === 0
+                ? <tr><td colSpan={5} className="py-10 text-center text-sm text-gray-400">Нет заказов</td></tr>
+                : recentOrders.map(o => {
+                  const stage = STAGES.find(s => s.key === o.stage);
+                  const overdue = o.dueDate && new Date(o.dueDate) < new Date() && o.stage !== "payment";
+                  return (
+                    <tr key={o.id} onClick={() => onOpenDoc?.(o.id)}
+                      className="hover:bg-gray-50 transition-colors cursor-pointer">
+                      <td className="px-5 py-3.5 font-mono text-xs font-bold text-gray-700">{o.ref}</td>
+                      <td className="px-5 py-3.5">
+                        <p className="text-sm font-semibold text-gray-900 truncate max-w-[180px]">{o.clientName}</p>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <p className="text-sm text-gray-700 truncate max-w-[200px]">{o.productName}</p>
+                        <p className="text-[10px] text-gray-400 truncate">{o.totalQty} шт.{o.fabric ? ` · ${o.fabric}` : ""}{o.color ? ` · ${o.color}` : ""}</p>
+                      </td>
+                      <td className={`px-5 py-3.5 text-xs tabular-nums ${overdue ? "text-red-500 font-semibold" : "text-gray-400"}`}>
+                        {o.dueDate || lastActivityDate(o)}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-medium rounded border ${stage?.bg ?? "bg-gray-100"} ${stage?.color ?? "text-gray-600"} ${stage?.border ?? "border-gray-200"}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${stage?.dot ?? "bg-gray-400"}`}/>
+                          {stage?.label ?? o.stage}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
               }
             </tbody>
           </table>

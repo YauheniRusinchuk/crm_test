@@ -3,15 +3,15 @@ import type { Supplier, AppState } from "../types";
 import { Badge, Modal, Field, inputCls, Select, Btn, SearchInput, Stars, PageHeader } from "../components/ui";
 import { useInView } from "../hooks";
 
-const EMPTY: Omit<Supplier, "id" | "createdAt"> = { name: "", contact: "", email: "", phone: "", address: "", country: "Россия", rating: 4, totalOrders: 0, active: true };
+const EMPTY: Omit<Supplier, "id" | "createdAt"> = { name: "", contact: "", email: "", phone: "", address: "", country: "Беларусь", rating: 4, totalOrders: 0, active: true };
 
 function SupplierCard({ s, i, dels, onClick }: { s: Supplier; i: number; dels: AppState["deliveries"]; onClick: () => void }) {
   const { ref, inView } = useInView(0.05);
   const received = dels.filter(d => d.status === "received").length;
   return (
     <div ref={ref} onClick={onClick}
-      className="bg-white rounded-lg border border-gray-100  card-lift cursor-pointer p-5 flex flex-col gap-4"
-      style={{ opacity: inView ? 1 : 0, transform: inView ? "translateY(0)" : "translateY(16px)", transition: `opacity 0.4s ease ${i * 0.06}s, transform 0.4s ease ${i * 0.06}s` }}>
+      className={`bg-white rounded-lg border card-lift cursor-pointer p-5 flex flex-col gap-4 ${s.active ? "border-gray-100" : "border-gray-100 opacity-55"}`}
+      style={{ opacity: inView ? (s.active ? 1 : 0.55) : 0, transform: inView ? "translateY(0)" : "translateY(16px)", transition: `opacity 0.4s ease ${i * 0.06}s, transform 0.4s ease ${i * 0.06}s` }}>
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
           <p className="font-bold font-display truncate">{s.name}</p>
@@ -39,9 +39,10 @@ export default function Suppliers({ state, setSuppliers }: { state: AppState; se
   const { suppliers, deliveries } = state;
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
-  const [detail, setDetail] = useState<Supplier | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [editId, setEditId] = useState<string | null>(null);
+  const detail = detailId ? suppliers.find(s => s.id === detailId) ?? null : null;
 
   const filtered = suppliers.filter(s => {
     const q = search.toLowerCase();
@@ -51,7 +52,7 @@ export default function Suppliers({ state, setSuppliers }: { state: AppState; se
   const openAdd = () => { setForm(EMPTY); setEditId(null); setShowForm(true); };
   const openEdit = (s: Supplier) => {
     setForm({ name: s.name, contact: s.contact, email: s.email, phone: s.phone, address: s.address, country: s.country, rating: s.rating, totalOrders: s.totalOrders, active: s.active });
-    setEditId(s.id); setShowForm(true); setDetail(null);
+    setEditId(s.id); setShowForm(true); setDetailId(null);
   };
   const save = () => {
     if (!form.name) return;
@@ -67,24 +68,31 @@ export default function Suppliers({ state, setSuppliers }: { state: AppState; se
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Поставщики" sub={`${suppliers.filter(s => s.active).length} активных`} action={<Btn onClick={openAdd}>+ Добавить</Btn>} />
-      <SearchInput value={search} onChange={setSearch} placeholder="Название, контакт, страна…" />
+      <SearchInput
+        value={search}
+        onChange={setSearch}
+        placeholder="Найти поставщика по названию, контакту или стране…"
+        found={filtered.length}
+        total={suppliers.length}
+        idleHint={`${suppliers.length} поставщиков`}
+      />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         {filtered.map((s, i) => (
-          <SupplierCard key={s.id} s={s} i={i} dels={supDels(s.id)} onClick={() => setDetail(s)} />
+          <SupplierCard key={s.id} s={s} i={i} dels={supDels(s.id)} onClick={() => setDetailId(s.id)} />
         ))}
-        {filtered.length === 0 && <p className="col-span-full py-16 text-center text-gray-400">Поставщики не найдены</p>}
+        {filtered.length === 0 && <p className="col-span-full py-16 text-center text-gray-400">{search ? `Ничего не найдено по запросу «${search}»` : "Поставщики не найдены"}</p>}
       </div>
 
       {detail && (
-        <Modal title={detail.name} onClose={() => setDetail(null)}
-          footer={<><Btn variant="ghost" onClick={() => setDetail(null)}>Закрыть</Btn><Btn variant="outline" onClick={() => toggle(detail.id)}>{detail.active ? "Деактивировать" : "Активировать"}</Btn><Btn onClick={() => openEdit(detail)}>Редактировать</Btn></>}>
+        <Modal title={detail.name} onClose={() => setDetailId(null)}
+          footer={<><Btn variant="ghost" onClick={() => setDetailId(null)}>Закрыть</Btn><Btn variant="outline" onClick={() => toggle(detail.id)}>{detail.active ? "Деактивировать" : "Активировать"}</Btn><Btn onClick={() => openEdit(detail)}>Редактировать</Btn></>}>
           <div className="flex flex-col gap-5">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[["Статус", <Badge status={detail.active ? "active" : "inactive"} />], ["Страна", detail.country], ["Контакт", detail.contact], ["Email", detail.email], ["Телефон", detail.phone], ["Рейтинг", <Stars n={detail.rating} />], ["Добавлен", detail.createdAt], ["Поставок", supDels(detail.id).length]].map(([k, v]) => (
                 <div key={String(k)} className="bg-gray-50 rounded-lg px-4 py-3"><p className="text-[9px] font-mono font-semibold uppercase tracking-wider text-gray-400">{k}</p><div className="font-semibold font-display text-sm mt-0.5">{v}</div></div>
               ))}
-              <div className="col-span-2 bg-gray-50 rounded-lg px-4 py-3"><p className="text-[9px] font-mono font-semibold uppercase tracking-wider text-gray-400">Адрес</p><p className="font-semibold font-display text-sm mt-0.5">{detail.address || "—"}</p></div>
+              <div className="col-span-1 sm:col-span-2 bg-gray-50 rounded-lg px-4 py-3"><p className="text-[9px] font-mono font-semibold uppercase tracking-wider text-gray-400">Адрес</p><p className="font-semibold font-display text-sm mt-0.5">{detail.address || "—"}</p></div>
             </div>
             {supDels(detail.id).length > 0 && (
               <div>
@@ -107,15 +115,16 @@ export default function Suppliers({ state, setSuppliers }: { state: AppState; se
       {showForm && (
         <Modal title={editId ? "Редактировать поставщика" : "Новый поставщик"} onClose={() => setShowForm(false)}
           footer={<><Btn variant="ghost" onClick={() => setShowForm(false)}>Отмена</Btn><Btn onClick={save}>Сохранить</Btn></>}>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2"><Field label="Название"><input className={inputCls} value={form.name} onChange={e => upd("name", e.target.value)} /></Field></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="col-span-1 sm:col-span-2"><Field label="Название"><input className={inputCls} value={form.name} onChange={e => upd("name", e.target.value)} /></Field></div>
             <Field label="Контакт"><input className={inputCls} value={form.contact} onChange={e => upd("contact", e.target.value)} /></Field>
             <Field label="Страна"><input className={inputCls} value={form.country} onChange={e => upd("country", e.target.value)} /></Field>
-            <Field label="Email"><input className={inputCls} type="email" value={form.email} onChange={e => upd("email", e.target.value)} /></Field>
-            <Field label="Телефон"><input className={inputCls} value={form.phone} onChange={e => upd("phone", e.target.value)} /></Field>
-            <div className="col-span-2"><Field label="Адрес"><input className={inputCls} value={form.address} onChange={e => upd("address", e.target.value)} /></Field></div>
+            <Field label="Email"><input className={inputCls} type="email" value={form.email} onChange={e => upd("email", e.target.value)} placeholder="zakupki@firma.by" /></Field>
+            <Field label="Телефон"><input className={inputCls} value={form.phone} onChange={e => upd("phone", e.target.value)} placeholder="+375 17 ..." /></Field>
+            <div className="col-span-1 sm:col-span-2"><Field label="Адрес"><input className={inputCls} value={form.address} onChange={e => upd("address", e.target.value)} placeholder="г. Минск, ул. ..." /></Field></div>
             <Field label="Рейтинг (1–5)">
-              <Select value={String(form.rating)} onChange={v => upd("rating", +v)} options={[1,2,3,4,5].map(n => ({ value: String(n), label: `${n} ★` }))}/>
+              <Select value={String(form.rating)} onChange={v => upd("rating", +v)}
+                options={[1,2,3,4,5].map(n => ({ value: String(n), label: `${n} ★` }))} />
             </Field>
             <Field label="Активен">
               <div className="flex items-center gap-3 mt-1.5">
