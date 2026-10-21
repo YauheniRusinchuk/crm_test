@@ -1,35 +1,20 @@
 import { useState, useMemo } from "react";
-import type { Order, OrderLineItem, OrderMaterialUse, OrderStage, AppState, Product } from "../types";
+import type { Order, OrderLineItem, OrderMaterialUse, OrderStage, AppState, Product, Delivery } from "../types";
 import { Modal, Btn, Field, inputCls, selectCls, Select, SearchInput, PageHeader, ConfirmDialog } from "../components/ui";
 import { STAGES, type StageInfo } from "../config/stages";
+import {
+  METERS_PER_PC, BOM_ROLE_LABEL, incomingQty,
+  suggestBatchMaterials, type BomLine,
+} from "../lib/productionNeed";
 const PRIORITIES = [
   { value: "high",   label: "Высокий", icon: "🔴", color: "text-red-600",   bg: "bg-red-50",   border: "border-red-200"  },
   { value: "medium", label: "Средний", icon: "🟡", color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-200"},
   { value: "low",    label: "Низкий",  icon: "🟢", color: "text-gray-500",  bg: "bg-gray-100", border: "border-gray-200" },
 ];
 
-// ─── AI suggestion engine ─────────────────────────────────────────────────────
 const SIZE_GRID = ["42", "44", "46", "48", "50", "52"];
-const AI_FABRIC_COST: Record<string, number> = {
-  "шёлк": 140, "хлопок": 30, "шерсть": 70, "шифон": 53, "кружево": 113,
-  "атлас": 93, "деним": 37, "трикотаж": 32, "бархат": 103,
-};
-const AI_MARKUP = 2.4;
-const AI_SUGGESTIONS = [
-  "Добавить наценку 20% за срочность — дедлайн менее 14 дней",
-  "Ткань в наличии на складе — подтвердить резервирование",
-  "Похожий заказ был выполнен в прошлом квартале — скопировать параметры?",
-  "Клиент входит в топ-10 по выручке — предложить скидку 5%",
-  "Рекомендуется добавить V2 образца перед договором",
-  "Стоимость выглядит ниже рыночной — проверить ценообразование",
-];
-
-function aiEstimate(fabric: string) {
-  const key = Object.keys(AI_FABRIC_COST).find(k => fabric.toLowerCase().includes(k));
-  const cost = key ? AI_FABRIC_COST[key] * 1.8 : 0;
-  const price = cost * AI_MARKUP;
-  return { cost: Math.round(cost), price: Math.round(price) };
-}
+const LABOR_PER_PC = 45;
+const MARKUP = 2.4;
 
 // ─── Small atoms ─────────────────────────────────────────────────────────────
 function StageBadge({ stage }: { stage: OrderStage }) {
@@ -74,28 +59,53 @@ const EMPTY_ORDER: Omit<Order, "id"> = {
   lineItems: [EMPTY_LINE()],
 };
 
-// ─── AI Assistant panel ───────────────────────────────────────────────────────
-function AIAssistant({ fabric, qty, clientName, dueDate, onApply }: {
-  fabric: string; qty: number; clientName: string; dueDate: string;
+function AIAssistant({ fabric, color, qty, clientName, dueDate, productName, products, orders, deliveries, materialsUsed, currency, onApply, onApplyMaterials }: {
+  fabric: string; color: string; qty: number; clientName: string; dueDate: string; productName: string;
+  products: Product[]; orders: Order[]; deliveries: Delivery[]; materialsUsed: OrderMaterialUse[];
+  currency: string;
   onApply: (cost: number, price: number) => void;
+  onApplyMaterials: (lines: BomLine[]) => void;
 }) {
-  const [thinking, setThinking] = useState(false);
-  const [done, setDone] = useState(false);
-  const est = aiEstimate(fabric);
-  const isUrgent = dueDate && (new Date(dueDate).getTime() - Date.now()) / 86400000 < 14;
-  const tips = [
-    est.cost > 0 && `Себестоимость ед.: ${est.cost.toLocaleString("ru-RU")} Br`,
-    est.price > 0 && `Рекомендуемая цена ед.: ${est.price.toLocaleString("ru-RU")} Br`,
-    qty > 0 && `Партия ${qty} шт. · сумма ~${(est.price * qty).toLocaleString("ru-RU")} Br`,
-    isUrgent && "⚠ Дедлайн менее 2 нед. — добавить 20% за срочность",
-    clientName && `Клиент «${clientName}» — проверить историю заказов`,
-    ...AI_SUGGESTIONS.slice(0, 2),
-  ].filter(Boolean);
+  const bom = suggestBatchMaterials(productName, fabric, color, qty, products);
+  const picked = materialsUsed.filter(m => m.qty > 0);
+  const costLines = picked.length
+    ? picked.map(m => {
+        const p = products.find(x => x.id === m.productId);
+        return p ? { name: p.name, qty: m.qty, unit: p.unit, sum: m.qty * p.costPrice, short: m.qty > p.stock + incomingQty(deliveries, p.id) } : null;
+      }).filter(Boolean) as { name: string; qty: number; unit: string; sum: number; short: boolean }[]
+    : bom.map(line => {
+        const p = products.find(x => x.id === line.productId)!;
+        const incoming = incomingQty(deliveries, p.id);
+        return { name: p.name, qty: line.qty, unit: p.unit, sum: line.qty * p.costPrice, short: line.qty > p.stock + incoming };
+      });
+  const materialCost = costLines.reduce((a, l) => a + l.sum, 0);
+  const fabricCost = qty > 0 ? Math.round(materialCost / qty) : 0;
+  const cost = fabricCost > 0 ? fabricCost + LABOR_PER_PC : 0;
+  const similar = orders.filter(o => {
+    if (!fabric && !productName) return false;
+    const fw = fabric.toLowerCase().slice(0, 6);
+    const pw = productName.toLowerCase().slice(0, 8);
+    return (fw.length >= 4 && o.fabric.toLowerCase().includes(fw)) ||
+      (pw.length >= 4 && o.productName.toLowerCase().includes(pw));
+  }).slice(0, 4);
+  const fromHistory = similar.length
+    ? similar.map(o => o.unitPrice).sort((a, b) => a - b)[Math.floor(similar.length / 2)]
+    : 0;
+  const urgent = dueDate ? (new Date(dueDate).getTime() - Date.now()) / 86400000 < 14 : false;
+  let price = fromHistory || (cost > 0 ? Math.round(cost * MARKUP) : 0);
+  if (urgent && price) price = Math.round(price * 1.2);
+  const shortLines = costLines.filter(l => l.short);
+  const daysLeft = dueDate ? Math.ceil((new Date(dueDate).getTime() - Date.now()) / 86400000) : null;
+  const meters = Math.round(qty * METERS_PER_PC * 10) / 10;
 
-  const run = () => {
-    setThinking(true);
-    setTimeout(() => { setThinking(false); setDone(true); }, 1400);
-  };
+  const tips = [
+    !fabric.trim() && !productName.trim() && "Укажите модель и ткань на вкладке «Основное» — подберём расход со склада.",
+    qty > 0 && `На ${qty} шт. норма ткани ≈ ${meters.toLocaleString("ru-RU")} м (${METERS_PER_PC.toLocaleString("ru-RU")} м/шт), плюс подкладка, нитки и фурнитура по типу изделия.`,
+    cost > 0 && `Себестоимость ≈ ${cost.toLocaleString("ru-RU")} ${currency}/шт. (материалы ${fabricCost.toLocaleString("ru-RU")} + пошив ${LABOR_PER_PC}).`,
+    price > 0 && `Цена клиенту ≈ ${price.toLocaleString("ru-RU")} ${currency}/шт.${fromHistory ? " — по похожим партиям" : " — наценка 2,4 к себестоимости"}${urgent ? ", плюс 20% за срок < 14 дней" : ""}.`,
+    daysLeft !== null && daysLeft < 0 && "Срок уже прошёл.",
+    clientName && similar.some(o => o.clientName === clientName) && `Клиент «${clientName}» уже заказывал похожее — можно опереться на прошлую цену.`,
+  ].filter(Boolean) as string[];
 
   return (
     <div className="rounded-xl border overflow-hidden" style={{ borderColor: "rgba(124,58,237,0.2)", background: "linear-gradient(135deg, rgba(124,58,237,0.03), rgba(139,92,246,0.06))" }}>
@@ -108,46 +118,57 @@ function AIAssistant({ fabric, qty, clientName, dueDate, onApply }: {
         </div>
         <div>
           <p className="text-sm font-bold text-gray-900">ИИ-Ассистент</p>
-          <p className="text-[10px] text-gray-400">Анализ заказа · рекомендации</p>
+          <p className="text-[10px] text-gray-400">Раскрой · подкладка · фурнитура · цена партии</p>
         </div>
-        {!done && (
-          <button onClick={run} disabled={thinking}
-            className="ml-auto text-xs font-semibold px-3 py-1.5 rounded-lg transition-all disabled:opacity-50"
-            style={{ background: "linear-gradient(135deg, #7C3AED, #8B5CF6)", color: "white" }}>
-            {thinking ? (
-              <span className="flex items-center gap-1.5">
-                <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin"/>
-                Анализ…
-              </span>
-            ) : "Анализировать"}
+      </div>
+      <div className="p-4 flex flex-col gap-2.5">
+        {tips.map((t, i) => (
+          <div key={i} className="flex items-start gap-2.5 text-xs text-gray-700">
+            <span className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 text-[10px] font-bold"
+              style={{ background: "rgba(124,58,237,0.1)", color: "#7C3AED" }}>{i + 1}</span>
+            <span>{t}</span>
+          </div>
+        ))}
+        {bom.length > 0 && (
+          <div className="rounded-lg border border-violet-100 bg-white/70 overflow-hidden mt-1">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 px-3 py-1.5">Расход на партию</p>
+            {bom.map(line => {
+              const p = products.find(x => x.id === line.productId);
+              if (!p) return null;
+              const incoming = incomingQty(deliveries, p.id);
+              const cover = p.stock + incoming;
+              const short = line.qty > cover;
+              return (
+                <div key={line.productId} className="flex items-center gap-2 px-3 py-1.5 border-t border-violet-50 text-xs">
+                  <span className="text-[10px] font-semibold text-violet-700 w-20 shrink-0">{BOM_ROLE_LABEL[line.role]}</span>
+                  <span className="flex-1 min-w-0 truncate text-gray-800">{p.name}</span>
+                  <span className={`tabular-nums shrink-0 ${short ? "text-red-600 font-semibold" : "text-gray-600"}`}>
+                    {line.qty.toLocaleString("ru-RU")} {p.unit}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {shortLines.length > 0 && (
+          <p className="text-xs text-red-600 leading-relaxed">
+            Не хватает: {shortLines.map(l => l.name).join(", ")}. Сначала докупите в ИИ-закупках, иначе раскрой встанет.
+          </p>
+        )}
+        {bom.length > 0 && (
+          <button type="button" onClick={() => onApplyMaterials(bom)}
+            className="w-full py-2 text-xs font-bold rounded-lg transition-all hover:opacity-90"
+            style={{ background: "rgba(124,58,237,0.1)", color: "#7C3AED" }}>
+            Подобрать материалы на пошив →
+          </button>
+        )}
+        {cost > 0 && (
+          <button type="button" onClick={() => onApply(cost, price)}
+            className="w-full py-2 text-xs font-bold rounded-lg transition-all hover:opacity-90 border border-violet-100 text-violet-800 bg-white">
+            Подставить {cost.toLocaleString("ru-RU")} / {price.toLocaleString("ru-RU")} {currency} в сетку →
           </button>
         )}
       </div>
-
-      {done ? (
-        <div className="p-4 flex flex-col gap-2.5">
-          {tips.map((t, i) => (
-            <div key={i} className="flex items-start gap-2.5 text-xs text-gray-700">
-              <span className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 text-[10px] font-bold"
-                style={{ background: "rgba(124,58,237,0.1)", color: "#7C3AED" }}>{i + 1}</span>
-              <span>{t as string}</span>
-            </div>
-          ))}
-          {est.cost > 0 && (
-            <button onClick={() => onApply(est.cost, est.price)}
-              className="mt-1 w-full py-2 text-xs font-bold rounded-lg transition-all hover:opacity-90"
-              style={{ background: "rgba(124,58,237,0.1)", color: "#7C3AED" }}>
-              Применить расчётные цены →
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="px-4 py-5 text-center text-xs text-gray-400">
-          {thinking
-            ? <div className="flex flex-col items-center gap-2"><div className="w-6 h-6 border-2 border-gray-200 border-t-gray-700 rounded-full animate-spin"/><span>Анализирую данные заказа…</span></div>
-            : "Нажмите «Анализировать» для получения рекомендаций по ценообразованию, срокам и материалам"}
-        </div>
-      )}
     </div>
   );
 }
@@ -287,9 +308,10 @@ function usedFromOrder(o: Pick<Order, "linkedProductIds" | "materialsUsed">): Or
   return (o.linkedProductIds ?? []).map(productId => ({ productId, qty: 0 }));
 }
 
-function MaterialsPicker({ products, used, onChange, currency }: {
+function MaterialsPicker({ products, used, onChange, currency, suggest }: {
   products: Product[]; used: OrderMaterialUse[];
   onChange: (next: OrderMaterialUse[]) => void; currency: string;
+  suggest?: BomLine[];
 }) {
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState("all");
@@ -322,8 +344,20 @@ function MaterialsPicker({ products, used, onChange, currency }: {
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <p className="text-sm font-semibold text-gray-800">Материалы на пошив партии</p>
-        <p className="text-xs text-gray-500 mt-0.5">Выберите со склада ткани, нитки и фурнитуру, которые пойдут в эту партию — и укажите расход.</p>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <p className="text-sm font-semibold text-gray-800">Материалы на пошив партии</p>
+            <p className="text-xs text-gray-500 mt-0.5">Выберите со склада ткани, нитки и фурнитуру, которые пойдут в эту партию — и укажите расход.</p>
+          </div>
+          {suggest && suggest.length > 0 && (
+            <button type="button"
+              onClick={() => onChange(suggest.map(s => ({ productId: s.productId, qty: s.qty })))}
+              className="text-xs font-semibold px-3 py-1.5 rounded-lg shrink-0"
+              style={{ background: "rgba(124,58,237,0.1)", color: "#7C3AED" }}>
+              Подобрать расход ИИ
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-col gap-2">
@@ -490,7 +524,7 @@ type View = "table" | "kanban";
 export default function Orders({ state, setOrders, onOpenDoc }: {
   state: AppState; setOrders: (o: Order[]) => void; onOpenDoc?: (id: string) => void;
 }) {
-  const { orders, users, products, currency } = state;
+  const { orders, users, products, currency, deliveries } = state;
 
   // ── Filters
   const [search, setSearch] = useState("");
@@ -1020,6 +1054,7 @@ export default function Orders({ state, setOrders, onOpenDoc }: {
               products={products}
               used={form.materialsUsed ?? []}
               currency={currency}
+              suggest={suggestBatchMaterials(form.productName, form.fabric, form.color, form.totalQty || (form.lineItems?.reduce((a, it) => a + it.qty, 0) ?? 0), products)}
               onChange={next => setForm(f => ({
                 ...f,
                 materialsUsed: next,
@@ -1033,9 +1068,16 @@ export default function Orders({ state, setOrders, onOpenDoc }: {
             <div className="flex flex-col gap-4">
               <AIAssistant
                 fabric={form.fabric}
+                color={form.color}
                 qty={form.totalQty || (form.lineItems?.reduce((a, it) => a + it.qty, 0) ?? 0)}
                 clientName={form.clientName}
                 dueDate={form.dueDate}
+                productName={form.productName}
+                products={products}
+                orders={orders}
+                deliveries={deliveries}
+                materialsUsed={form.materialsUsed ?? []}
+                currency={currency}
                 onApply={(cost, price) => {
                   setForm(f => ({
                     ...f,
@@ -1044,6 +1086,14 @@ export default function Orders({ state, setOrders, onOpenDoc }: {
                     lineItems: (f.lineItems ?? []).map(it => ({ ...it, unitCost: cost, unitPrice: price })),
                   }));
                   setFormTab("items");
+                }}
+                onApplyMaterials={lines => {
+                  setForm(f => ({
+                    ...f,
+                    materialsUsed: lines.map(l => ({ productId: l.productId, qty: l.qty })),
+                    linkedProductIds: lines.map(l => l.productId),
+                  }));
+                  setFormTab("materials");
                 }}
               />
               <div className="rounded-xl border p-4" style={{ borderColor: "rgba(124,58,237,0.12)", background: "rgba(124,58,237,0.02)" }}>

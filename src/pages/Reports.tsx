@@ -2,18 +2,17 @@ import { useMemo, useState } from "react";
 import type { AppState, Order, Product } from "../types";
 import { Btn, PageHeader, SearchInput } from "../components/ui";
 import { STAGES } from "../config/stages";
+import { fabricNeed, METERS_PER_PC, SHOP_STAGES } from "../lib/productionNeed";
 
 type ReportId = "shop" | "cut" | "fabric" | "margin" | "stock";
 
 const SIZE_GRID = ["42", "44", "46", "48", "50", "52"] as const;
-const METERS_PER_PC = 2.2;
-const SHOP_STAGES = new Set(["materials", "sewing", "finishing"]);
 const OPEN_STAGES = new Set(["request", "approval", "sample", "contract", "materials", "sewing", "finishing", "shipping"]);
 
 const TABS: { id: ReportId; label: string; hint: string }[] = [
   { id: "shop",   label: "Цех",           hint: "Какие партии сейчас шьются и кто срывает срок" },
   { id: "cut",    label: "Раскрой",       hint: "Сколько изделий какого размера кроить" },
-  { id: "fabric", label: "Ткань на пошив", hint: "Хватит ли метров на партии в работе" },
+  { id: "fabric", label: "Материалы на пошив", hint: "Ткань, подкладка, нитки и фурнитура на партии в цехе" },
   { id: "margin", label: "Маржа партий",  hint: "Выручка, себестоимость и прибыль по заказам" },
   { id: "stock",  label: "Склад",         hint: "Остатки и позиции, которых не хватает" },
 ];
@@ -39,50 +38,6 @@ function downloadCsv(filename: string, rows: string[][]) {
   const a = document.createElement("a");
   a.href = url; a.download = filename; a.click();
   URL.revokeObjectURL(url);
-}
-
-type FabricRow = {
-  id: string; name: string; sku: string; unit: string; stock: number;
-  need: number; refs: string[]; estimated: boolean;
-};
-
-function fabricNeed(orders: Order[], products: Product[]): FabricRow[] {
-  const map = new Map<string, FabricRow>();
-  const add = (p: Product, qty: number, ref: string, estimated: boolean) => {
-    const cur = map.get(p.id);
-    if (cur) {
-      cur.need += qty;
-      if (!cur.refs.includes(ref)) cur.refs.push(ref);
-      cur.estimated = cur.estimated || estimated;
-    } else {
-      map.set(p.id, {
-        id: p.id, name: p.name, sku: p.sku, unit: p.unit,
-        stock: p.stock, need: qty, refs: [ref], estimated,
-      });
-    }
-  };
-
-  for (const o of orders.filter(x => SHOP_STAGES.has(x.stage))) {
-    if (o.materialsUsed?.length) {
-      for (const u of o.materialsUsed) {
-        const p = products.find(x => x.id === u.productId);
-        if (p) add(p, u.qty, o.ref, false);
-      }
-      continue;
-    }
-    const linked = (o.linkedProductIds ?? [])
-      .map(id => products.find(p => p.id === id))
-      .filter((p): p is Product => !!p && p.unit === "м");
-    if (linked.length) {
-      const per = Math.round((o.totalQty * METERS_PER_PC) / linked.length * 10) / 10;
-      linked.forEach(p => add(p, per, o.ref, true));
-    } else {
-      const words = o.fabric.toLowerCase().split(/[\s+/·,%]+/).filter(w => w.length >= 4);
-      const p = products.find(x => x.unit === "м" && words.some(w => x.name.toLowerCase().includes(w)));
-      if (p) add(p, Math.round(o.totalQty * METERS_PER_PC * 10) / 10, o.ref, true);
-    }
-  }
-  return [...map.values()].sort((a, b) => (a.stock - a.need) - (b.stock - b.need));
 }
 
 function Th({ children, right }: { children: string; right?: boolean }) {
@@ -352,7 +307,7 @@ export default function Reports({ state }: { state: AppState }) {
       {tab === "fabric" && (
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-            <Kpi label="Тканей в работе" value={fabrics.length} sub={`норма ${METERS_PER_PC.toLocaleString("ru-RU")} м на изделие, если расход не указан`} />
+            <Kpi label="Позиций в работе" value={fabrics.length} sub={`норма ${METERS_PER_PC.toLocaleString("ru-RU")} м ткани на изделие, если расход не указан`} />
             <Kpi label="Не хватает" value={fabrics.filter(r => r.need > r.stock).length} danger={fabrics.some(r => r.need > r.stock)} sub="склад меньше, чем нужно партиям" />
             <Kpi label="Партий в цехе" value={sewingNow.length} />
           </div>
@@ -360,7 +315,7 @@ export default function Reports({ state }: { state: AppState }) {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50">
-                  {["Ткань", "Нужно", "На складе", "Разница", "Партии"].map(h => <Th key={h}>{h}</Th>)}
+                  {["Материал", "Нужно", "На складе", "Разница", "Партии"].map(h => <Th key={h}>{h}</Th>)}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">

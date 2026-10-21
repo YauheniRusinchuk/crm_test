@@ -2,6 +2,7 @@ import { useCounter, useInView } from "../hooks";
 import type { AppState, Order, Page } from "../types";
 import { BarChart, Card, CardHeader, PageHeader } from "../components/ui";
 import { STAGES } from "../config/stages";
+import { shopRisk, SHOP_STAGES, buildPurchaseSuggestions, loadAiRules, loadAiPrefs, isConsumable } from "../lib/productionNeed";
 
 function lastActivityDate(o: Order): string {
   const dates = [o.createdAt, ...(o.timeline ?? []).map(e => e.date.slice(0, 10))];
@@ -54,7 +55,7 @@ function Metric({ label, value, suffix = "", sub, delay = 0 }: {
 export default function Dashboard({ state, setPage, onOpenDoc }: {
   state: AppState; setPage?: (p: Page) => void; onOpenDoc?: (id: string) => void;
 }) {
-  const { products, shipments, deliveries, orders, currency } = state;
+  const { products, shipments, deliveries, orders, suppliers, currency } = state;
 
   const totalCost  = products.reduce((a, p) => a + p.stock * p.costPrice, 0);
   const totalSell  = products.reduce((a, p) => a + p.stock * p.sellPrice, 0);
@@ -75,10 +76,15 @@ export default function Dashboard({ state, setPage, onOpenDoc }: {
     .sort((a, b) => lastActivityDate(b).localeCompare(lastActivityDate(a)))
     .slice(0, 8);
 
-  const healthy = products.filter(p => p.stock > p.minStock).length;
-  const low     = products.filter(p => p.stock > 0 && p.stock <= p.minStock).length;
-  const out     = products.filter(p => p.stock === 0).length;
-  const needsReorder = products.filter(p => p.stock <= p.minStock);
+  const materials = products.filter(isConsumable);
+  const healthy = materials.filter(p => p.stock > p.minStock).length;
+  const low     = materials.filter(p => p.stock > 0 && p.stock <= p.minStock).length;
+  const out     = materials.filter(p => p.stock === 0).length;
+  const needsReorder = buildPurchaseSuggestions(products, suppliers, orders, deliveries, loadAiRules(), loadAiPrefs());
+  const inShop = orders.filter(o => SHOP_STAGES.has(o.stage));
+  const shopPcs = inShop.reduce((a, o) => a + o.totalQty, 0);
+  const overdueShop = orders.filter(o => o.dueDate && new Date(o.dueDate) < new Date() && o.stage !== "payment").length;
+  const risk = shopRisk(orders, products, deliveries);
 
   return (
     <div className="flex flex-col gap-5">
@@ -93,10 +99,41 @@ export default function Dashboard({ state, setPage, onOpenDoc }: {
             <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4">
               <path d="M10 2l1.5 4.5L16 8l-4.5 1.5L10 14l-1.5-4.5L4 8l4.5-1.5L10 2z"/>
             </svg>
-            ИИ-закупки · {needsReorder.length} позиций
+            ИИ-закупки · {needsReorder.length} {needsReorder.length === 1 ? "позиция" : needsReorder.length < 5 ? "позиции" : "позиций"}
           </button>
         ) : undefined}
       />
+
+      {risk.length > 0 && (
+        <button type="button" onClick={() => setPage?.("ai_orders")}
+          className="text-left rounded-xl border border-red-100 bg-red-50 px-4 py-3 flex items-start gap-3 hover:bg-red-100/60 transition-colors">
+          <span className="text-red-500 font-bold">!</span>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-red-800">Не хватает ткани на пошив — {risk.length} {risk.length === 1 ? "позиция" : "позиций"}</p>
+            <p className="text-xs text-red-700/80 mt-0.5 truncate">
+              {risk.map(r => r.name).join(", ")} · открыть ИИ-закупки
+            </p>
+          </div>
+        </button>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button type="button" onClick={() => setPage?.("orders")} className="bg-white border border-gray-200 rounded-lg p-4 text-left hover:border-gray-300 transition-colors">
+          <p className="text-xs text-gray-500 mb-1">В цехе сейчас</p>
+          <p className="text-2xl font-bold tabular-nums text-gray-900">{inShop.length}</p>
+          <p className="text-xs text-gray-400 mt-1">{shopPcs} шт. на закупке, пошиве и ВТО</p>
+        </button>
+        <button type="button" onClick={() => setPage?.("orders")} className="bg-white border border-gray-200 rounded-lg p-4 text-left hover:border-gray-300 transition-colors">
+          <p className="text-xs text-gray-500 mb-1">Просроченные партии</p>
+          <p className={`text-2xl font-bold tabular-nums ${overdueShop ? "text-red-600" : "text-gray-900"}`}>{overdueShop}</p>
+          <p className="text-xs text-gray-400 mt-1">срок вышел, ещё не оплачены</p>
+        </button>
+        <button type="button" onClick={() => setPage?.("reports")} className="bg-white border border-gray-200 rounded-lg p-4 text-left hover:border-gray-300 transition-colors">
+          <p className="text-xs text-gray-500 mb-1">Ткани на пошив</p>
+          <p className={`text-2xl font-bold tabular-nums ${risk.length ? "text-red-600" : "text-gray-900"}`}>{risk.length}</p>
+          <p className="text-xs text-gray-400 mt-1">{risk.length ? "не хватает метров — отчёт" : "на партии в цехе хватает"}</p>
+        </button>
+      </div>
 
       {/* KPI row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -110,9 +147,9 @@ export default function Dashboard({ state, setPage, onOpenDoc }: {
       <div>
         <p className="text-xs text-gray-500 mb-3">Состояние запасов</p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <StockRing label="В норме"        value={healthy} total={products.length} color="#6B7280"/>
-          <StockRing label="Ниже минимума"  value={low}     total={products.length} color="#9CA3AF"/>
-          <StockRing label="Нет на складе"  value={out}     total={products.length} color="#D1D5DB"/>
+          <StockRing label="В норме"        value={healthy} total={materials.length} color="#6B7280"/>
+          <StockRing label="Ниже минимума"  value={low}     total={materials.length} color="#9CA3AF"/>
+          <StockRing label="Нет на складе"  value={out}     total={materials.length} color="#D1D5DB"/>
         </div>
       </div>
 
