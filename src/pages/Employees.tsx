@@ -60,14 +60,17 @@ export default function Employees({ state, setUsers }: { state: AppState; setUse
 
   const openAdd = () => { setForm(EMPTY); setEditId(null); setShowForm(true); };
   const openEdit = (u: User) => {
-    setForm({ name:u.name, email:u.email, password:u.password, role:u.role, department:u.department, phone:u.phone, active:u.active });
+    setForm({ name:u.name, email:u.email, password:"", role:u.role, department:u.department, phone:u.phone, active:u.active });
     setEditId(u.id); setShowForm(true); setDetailId(null);
   };
   const save = () => {
     if (!form.name || !form.email) return;
-    const payload = editId === currentUser?.id ? { ...form, active: true } : form;
+    if (!editId && !form.password) return;
+    const prev = editId ? users.find(x => x.id === editId) : undefined;
+    const password = form.password || prev?.password || "";
+    const payload = { ...form, password, active: editId === currentUser?.id ? true : form.active };
     setUsers(editId
-      ? users.map(u => u.id === editId ? { ...payload, id: editId, createdAt: users.find(x=>x.id===editId)!.createdAt } : u)
+      ? users.map(u => u.id === editId ? { ...payload, id: editId, createdAt: prev!.createdAt } : u)
       : [...users, { ...payload, id:`u${Date.now()}`, createdAt: new Date().toISOString().slice(0,10) }]);
     setShowForm(false);
   };
@@ -137,7 +140,10 @@ export default function Employees({ state, setUsers }: { state: AppState; setUse
             <div className="col-span-1 sm:col-span-2"><Field label="Полное имя"><input className={inputCls} value={form.name} onChange={e => upd("name", e.target.value)} /></Field></div>
             <Field label="Email"><input className={inputCls} type="email" value={form.email} onChange={e => upd("email", e.target.value)} placeholder="name@atelyehq.by" /></Field>
             <Field label="Телефон"><input className={inputCls} value={form.phone} onChange={e => upd("phone", e.target.value)} placeholder="+375 29 ..." /></Field>
-            <Field label="Пароль"><input className={inputCls} type="password" value={form.password} onChange={e => upd("password", e.target.value)} /></Field>
+            <Field label={editId ? "Новый пароль" : "Пароль"}>
+              <input className={inputCls} type="password" value={form.password} onChange={e => upd("password", e.target.value)}
+                placeholder={editId ? "Оставьте пустым, чтобы не менять" : "Минимум 6 символов"} autoComplete="new-password"/>
+            </Field>
             <Field label="Роль"><Select value={form.role} onChange={v => upd("role", v)} options={(Object.entries(roleLabel) as [UserRole,string][]).map(([k,v]) => ({ value: k, label: v }))}/></Field>
             <Field label="Отдел"><Select value={form.department} onChange={v => upd("department", v)} options={DEPARTMENTS.map(d => ({ value: d, label: d }))}/></Field>
             <Field label="Активен">

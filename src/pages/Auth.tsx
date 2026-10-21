@@ -68,7 +68,8 @@ export default function Auth({ state, onLogin, onRegister }: {
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault(); setError(""); setLoading(true);
     setTimeout(() => {
-      const u = state.users.find(x => x.email === email && x.password === password);
+      if (!password) { setError("Введите пароль"); setLoading(false); return; }
+      const u = state.users.find(x => x.email === email && x.password && x.password === password);
       if (!u) { setError("Неверный email или пароль"); setLoading(false); return; }
       if (!u.active) { setError("Аккаунт деактивирован"); setLoading(false); return; }
       onLogin(u);
@@ -185,7 +186,7 @@ export default function Auth({ state, onLogin, onRegister }: {
         </p>
 
         {/* CTA buttons */}
-        <div className="flex flex-wrap gap-3 justify-center mb-9">
+        <div className="flex flex-wrap gap-3 justify-center">
           <button onClick={() => openAuth("register")}
             className="flex items-center gap-2.5 px-7 py-3.5 rounded-xl text-sm font-semibold text-white transition-all hover:opacity-90 hover:-translate-y-0.5 active:scale-[0.98]"
             style={{ background: "linear-gradient(135deg, #7C3AED 0%, #8B5CF6 100%)", boxShadow: "0 4px 18px rgba(124,58,237,0.35)" }}>
@@ -202,31 +203,6 @@ export default function Auth({ state, onLogin, onRegister }: {
             </svg>
             Войти в демо
           </button>
-        </div>
-
-        {/* Social proof */}
-        <div className="flex items-center gap-3 flex-wrap justify-center">
-          <div className="flex -space-x-2">
-            {[
-              { bg: "#8B5CF6", initials: "АП" },
-              { bg: "#F472B6", initials: "СМ" },
-              { bg: "#60A5FA", initials: "ДК" },
-              { bg: "#34D399", initials: "ЕП" },
-            ].map((av, i) => (
-              <div key={i} className="w-8 h-8 rounded-full border-2 border-white flex items-center justify-center text-white text-[10px] font-bold shrink-0"
-                style={{ background: av.bg }}>
-                {av.initials}
-              </div>
-            ))}
-          </div>
-          <div className="flex items-center gap-0.5">
-            {[...Array(5)].map((_, i) => (
-              <svg key={i} viewBox="0 0 20 20" fill="#FBBF24" className="w-4 h-4">
-                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
-              </svg>
-            ))}
-          </div>
-          <span className="text-sm text-gray-400">4.9/5 · от ателье и швейных производств</span>
         </div>
       </section>
 
@@ -536,18 +512,17 @@ export default function Auth({ state, onLogin, onRegister }: {
 
               {mode === "login" && (
                 <div className="mt-5 pt-4 border-t border-gray-100">
-                  <p className="text-[10px] font-semibold uppercase tracking-widest text-gray-400 mb-2.5">Демо-доступ</p>
-                  <button type="button" onClick={() => { setEmail("admin@atelyehq.by"); setPassword("admin123"); }}
+                  <button type="button" onClick={() => {
+                    const u = state.users.find(x => x.role === "admin" && x.active) ?? state.users.find(x => x.active);
+                    if (u) onLogin(u);
+                  }}
                     className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl border border-gray-100 hover:bg-gray-50 hover:border-gray-200 transition-all">
                     <div className="w-8 h-8 rounded-lg flex items-center justify-center text-[10px] font-bold text-gray-600 shrink-0"
-                      style={{ background: "rgba(124,58,237,0.08)" }}>МО</div>
+                      style={{ background: "rgba(124,58,237,0.08)" }}>▶</div>
                     <div className="text-left flex-1 min-w-0">
-                      <p className="text-xs font-semibold text-gray-800 truncate">Михаил Орлов · Администратор</p>
-                      <p className="text-[10px] font-mono text-gray-400">admin@atelyehq.by · admin123</p>
+                      <p className="text-xs font-semibold text-gray-800 truncate">Открыть демо-кабинет</p>
+                      <p className="text-[10px] text-gray-400">Без пароля, на тестовых данных</p>
                     </div>
-                    <svg viewBox="0 0 16 16" fill="none" stroke="#C4B5FD" strokeWidth={1.5} strokeLinecap="round" className="w-3.5 h-3.5 shrink-0">
-                      <path d="M6 12l4-4-4-4"/>
-                    </svg>
                   </button>
                 </div>
               )}

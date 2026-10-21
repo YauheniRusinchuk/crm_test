@@ -1,6 +1,6 @@
 import type { Product, Supplier, Shipment, Delivery, User, AppState, Order, OrderLineItem, TimelineEvent, ShipmentEvent } from "./types";
 
-const DATA_VERSION = "9";
+const DATA_VERSION = "10";
 
 /** Демо-цены заданы в масштабе российских рублей и переводятся в Br. */
 const Br = (rub: number) => Math.max(1, Math.round(rub / 30));
@@ -33,27 +33,27 @@ function batchLines(
 
 export const seedUsers: User[] = [
   {
-    id: "u1", name: "Михаил Орлов", email: "admin@atelyehq.by", password: "admin123",
+    id: "u1", name: "Михаил Орлов", email: "admin@atelyehq.by", password: "",
     role: "admin", department: "Управление", phone: "+375 29 111-22-01",
     createdAt: "2023-01-15", active: true,
   },
   {
-    id: "u2", name: "Анна Смирнова", email: "manager@atelyehq.by", password: "pass123",
+    id: "u2", name: "Анна Смирнова", email: "manager@atelyehq.by", password: "",
     role: "manager", department: "Закупки", phone: "+375 29 111-22-02",
     createdAt: "2023-03-20", active: true,
   },
   {
-    id: "u3", name: "Дмитрий Козлов", email: "operator@atelyehq.by", password: "pass123",
+    id: "u3", name: "Дмитрий Козлов", email: "operator@atelyehq.by", password: "",
     role: "operator", department: "Склад", phone: "+375 33 111-22-03",
     createdAt: "2023-06-11", active: true,
   },
   {
-    id: "u4", name: "Елена Попова", email: "elena@atelyehq.by", password: "pass123",
+    id: "u4", name: "Елена Попова", email: "elena@atelyehq.by", password: "",
     role: "operator", department: "Производство", phone: "+375 44 111-22-04",
     createdAt: "2024-01-05", active: true,
   },
   {
-    id: "u5", name: "Иван Новиков", email: "ivan@atelyehq.by", password: "pass123",
+    id: "u5", name: "Иван Новиков", email: "ivan@atelyehq.by", password: "",
     role: "manager", department: "Продажи", phone: "+375 25 111-22-05",
     createdAt: "2024-02-18", active: false,
   },
