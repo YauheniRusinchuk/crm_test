@@ -1,5 +1,7 @@
 {
-  "description": "Streamline inventory management for small businesses with features to add products, track stock levels, and manage shipments and deliveries efficiently.",
+  "title": "AtelyeHQ",
+  "language": "ru",
+  "description": "CRM для ателье и швейного производства: склад материалов, заказы, закупки и себестоимость.",
   "robots": {
     "index": false
   },
